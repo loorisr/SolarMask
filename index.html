@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SolarMask</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Photograph the view from a window and get its solar mask: when the sun reaches you, and what blocks it.">
+<meta name="theme-color" content="#f2f6f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1a28" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="assets/icon.svg" type="image/svg+xml">
+<link rel="preload" href="vendor/fonts/b612-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/style.css">
+<script type="module" src="js/app.js"></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./"><img src="assets/icon.svg" alt="" width="30" height="30">SolarMask</a>
+  <button type="button" class="quiet" id="about-open">How it works</button>
+</header>
+
+<main id="start">
+  <div class="intro">
+    <h1>When does the sun reach your window?</h1>
+    <p>Photograph the view from it. SolarMask finds the sky in the picture, works out which part of the sky each pixel looks at, and follows the sun across it for the whole year.</p>
+    <div class="actions">
+      <button type="button" class="primary" data-action="camera">Use the camera</button>
+      <button type="button" data-action="files">Choose photos</button>
+      <button type="button" class="quiet" data-action="demo">Try the example</button>
+    </div>
+    <p class="note">The camera is the most precise on a phone: it records compass and tilt with each shot. Photos stay on your device.</p>
+  </div>
+  <img class="intro-art" src="assets/diagram.svg" alt="Example of a solar mask: rooftops against the sky with the paths of the sun in December, March and June.">
+</main>
+
+<main id="work" hidden>
+  <section class="photo-side" aria-label="Photos">
+    <div class="strip" id="strip"></div>
+
+    <div class="tabs" role="tablist" aria-label="Photo editing">
+      <button type="button" role="tab" id="tab-align" aria-controls="panel-align" aria-selected="true">Alignment</button>
+      <button type="button" role="tab" id="tab-sky" aria-controls="panel-sky" aria-selected="false">Sky</button>
+      <button type="button" class="quiet danger" id="photo-remove">Remove photo</button>
+    </div>
+
+    <figure class="stage" id="stage"><canvas id="photo" tabindex="-1"></canvas></figure>
+    <p class="hint" id="hint" role="status"></p>
+
+    <div id="panel-align" role="tabpanel" aria-labelledby="tab-align">
+      <div class="tools" id="align-tools">
+        <button type="button" data-tool="verticals" aria-pressed="false">Trace verticals</button>
+        <button type="button" data-tool="landmark" aria-pressed="false">Match a landmark</button>
+        <button type="button" data-tool="sun" aria-pressed="false">Tap the sun</button>
+        <button type="button" data-tool="drag" aria-pressed="false">Drag the grid</button>
+        <button type="button" class="quiet" id="align-reset">Reset</button>
+      </div>
+      <label class="field" id="sun-time" hidden>Photo taken at <input type="datetime-local" id="taken-at"></label>
+      <div class="dials" id="dials"></div>
+      <label class="field">Picture type
+        <select id="lens-type">
+          <option value="flat">Photo</option>
+          <option value="pano">Panorama</option>
+          <option value="sphere">Photo sphere</option>
+        </select>
+      </label>
+    </div>
+
+    <div id="panel-sky" role="tabpanel" aria-labelledby="tab-sky" hidden>
+      <div class="tools" id="sky-tools">
+        <button type="button" data-tool="brush-solid" aria-pressed="true">Paint obstacle</button>
+        <button type="button" data-tool="brush-sky" aria-pressed="false">Paint sky</button>
+        <button type="button" data-tool="fill-solid" aria-pressed="false">Fill obstacle</button>
+        <button type="button" data-tool="fill-sky" aria-pressed="false">Fill sky</button>
+        <button type="button" class="quiet" id="sky-undo">Undo</button>
+        <button type="button" class="quiet" id="sky-detect">Detect again</button>
+      </div>
+      <label class="dial" id="size-row"><span>Brush size</span><input type="range" id="brush" min="3" max="60" value="16"></label>
+      <label class="dial" id="tolerance-row" hidden><span>Colour tolerance</span><input type="range" id="tolerance" min="1" max="100" value="30"></label>
+    </div>
+
+    <section class="card" aria-labelledby="place-title">
+      <h2 id="place-title">Window location</h2>
+      <div class="place">
+        <label>Latitude <input id="lat" inputmode="text" autocomplete="off" placeholder="48.8566"></label>
+        <label>Longitude <input id="lon" inputmode="text" autocomplete="off" placeholder="2.3522"></label>
+        <button type="button" id="locate">Use my location</button>
+        <button type="button" id="place-map">Set on map</button>
+      </div>
+      <p class="note" id="place-note" role="status"></p>
+    </section>
+  </section>
+
+  <section class="result-side" aria-label="Results">
+    <div class="card todo" id="todo" hidden></div>
+    <div id="results" hidden>
+      <div class="day">
+        <div class="day-pick">
+          <label for="day">Direct sun on</label>
+          <input type="date" id="day">
+          <span class="presets">
+            <button type="button" class="chip" data-day="today">Today</button>
+            <button type="button" class="chip" data-day="06-21">21 Jun</button>
+            <button type="button" class="chip" data-day="03-20">20 Mar</button>
+            <button type="button" class="chip" data-day="12-21">21 Dec</button>
+          </span>
+        </div>
+        <p class="figure" id="day-total"></p>
+        <p class="spans" id="day-spans"></p>
+      </div>
+
+      <div class="chart">
+        <h2>Solar mask</h2>
+        <ul class="legend">
+          <li><i class="k-sky"></i>Sky</li><li><i class="k-solid"></i>Obstacle</li><li><i class="k-unseen"></i>Not photographed</li>
+          <li><i class="k-path"></i>Sun visible</li><li><i class="k-path off"></i>Sun hidden</li>
+        </ul>
+        <canvas id="diagram" class="plot" role="img" aria-label="Sky and obstacles by azimuth and elevation, with sun paths"></canvas>
+      </div>
+
+      <div class="coverage" id="coverage">
+        <p id="coverage-text"></p>
+        <label class="check"><input type="checkbox" id="unseen-open"> Count directions that were not photographed as open sky</label>
+      </div>
+
+      <div class="chart">
+        <h2>Sun through the year</h2>
+        <ul class="legend">
+          <li><i class="k-sun"></i>Direct sun</li><li><i class="k-blocked"></i>Behind an obstacle</li><li><i class="k-unseen"></i>Not photographed</li>
+        </ul>
+        <canvas id="year" class="plot" role="img" aria-label="Direct sun by day of the year and time of day"></canvas>
+        <p class="note" id="zone"></p>
+      </div>
+
+      <div class="chart">
+        <h2>Average hours per day</h2>
+        <ul class="legend"><li><i class="k-sun"></i>Direct sun</li><li><i class="k-unseen"></i>Not photographed</li><li><i class="k-possible"></i>Daylight</li></ul>
+        <canvas id="months" class="plot short" role="img" aria-label="Average daily hours of direct sun for each month"></canvas>
+        <details><summary>Show as a table</summary><div class="scroll"><table id="months-table"></table></div></details>
+        <p class="note">Hours when the sun is above the horizon and unobstructed. Clouds are not included.</p>
+      </div>
+
+      <div class="card">
+        <h2>Download</h2>
+        <div class="tools">
+          <button type="button" data-export="png">Diagram (PNG)</button>
+          <button type="button" data-export="csv">Mask (CSV)</button>
+          <button type="button" data-export="pvgis">Horizon for PVGIS</button>
+        </div>
+        <p class="note" id="export-note">PVGIS accepts one horizon height per direction, so anything hanging above the sky, such as a balcony or the top of the window, is left out of that file.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="drop" id="drop" hidden>Drop photos here</div>
+<p class="toast" id="toast" role="alert" hidden></p>
+<input type="file" id="file" accept="image/*" multiple hidden>
+
+<dialog id="live" class="live" aria-label="Camera">
+  <video id="live-video" playsinline muted></video>
+  <canvas id="live-overlay"></canvas>
+  <p class="live-status" id="live-status" role="status"></p>
+  <div class="live-bar">
+    <label class="dial"><span>Field of view</span><input type="range" id="live-fov" min="40" max="100" step="0.5"></label>
+    <div class="live-buttons">
+      <button type="button" id="live-close">Done</button>
+      <button type="button" id="live-shoot" class="shutter" aria-label="Take photo"></button>
+      <span id="live-count" class="live-count"></span>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="map-dialog" class="sheet" aria-labelledby="map-title">
+  <h2 id="map-title"></h2>
+  <p id="map-help"></p>
+  <div id="map"></div>
+  <label class="field">Or type coordinates <input id="map-coords" autocomplete="off" placeholder="48.8584, 2.2945"></label>
+  <p class="note" id="map-note" role="status"></p>
+  <div class="actions end"><button type="button" id="map-cancel">Cancel</button><button type="button" class="primary" id="map-ok" disabled>Use this point</button></div>
+</dialog>
+
+<dialog id="about" class="sheet" aria-labelledby="about-title">
+  <h2 id="about-title">How it works</h2>
+  <p><b>Stand where you want to know the sun.</b> The mask is only true for the spot the camera was at. Hold the phone at the window and photograph everything between the two sides of the frame, overlapping the shots.</p>
+  <p><b>Check the alignment.</b> The horizon line should sit at the true horizon and the grid's vertical lines should run parallel to building edges. Heading, tilt and field of view are read from the photo when the phone stored them:</p>
+  <ul>
+    <li>Heading and position come from GPS data. On iPhone, turn Location on under Options in the photo picker. On Android, choose the photo from Files, because the gallery picker removes it.</li>
+    <li>Tilt comes from the gravity sensor on iPhone photos. Other phones do not store it, so it is estimated from vertical edges in the picture.</li>
+    <li>Field of view comes from the focal length.</li>
+  </ul>
+  <p><b>Do not trust the compass alone.</b> Window frames and radiators can turn it by 10° or more, which shifts the sun by 40 minutes. Match a landmark on the map, or tap the sun in a photo, to fix the heading.</p>
+  <p><b>Correct the sky.</b> Detection confuses white walls with clouds now and then. Paint over any mistake.</p>
+  <p class="note">Everything is computed in your browser and photos are never uploaded. Opening the map loads tiles from OpenStreetMap, which reveals the area you look at. Typical accuracy is 1 to 3° once the heading has been checked.</p>
+  <div class="actions end"><button type="button" class="primary" id="about-close">Close</button></div>
+</dialog>
+</body>
+</html>
