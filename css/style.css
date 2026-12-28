@@ -13,6 +13,8 @@
   --on-accent: #ffffff;
   --danger: #a4262c;
   --sun: #d67c00;
+  --filtered: #f0cd9c;
+  --diffuse: #3f86b8;
   --sky: #dcebf3;
   --solid: #1d4a6e;
   --blocked: #a9bfce;
@@ -31,7 +33,9 @@
     --accent: #a9d0ea;
     --on-accent: #0b1a28;
     --danger: #ff9c94;
-    --sun: #f0a030;
+    --sun: #d98a1f;
+    --filtered: #7f5c2c;
+    --diffuse: #4a90c8;
     --sky: #35607f;
     --solid: #081420;
     --blocked: #3d5b73;
@@ -118,12 +122,15 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 2px 0 0; a
 .hint.warn { color: var(--ink); border-left: 4px solid var(--sun); padding-left: 10px; }
 
 [role=tabpanel] { display: grid; gap: 14px; }
-.tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset > legend { padding: 0; margin-bottom: 6px; font-size: .85rem; color: var(--muted); }
 .dials { display: grid; gap: 10px; }
 .dial { display: grid; grid-template-columns: 6.6em minmax(0, 1fr); align-items: center; gap: 0 12px; }
 .dial.full { grid-template-columns: 6.6em minmax(0, 1fr) 5.6em; }
 .dial input[type=number] { text-align: right; font-variant-numeric: tabular-nums; width: 100%; padding-inline: 6px; }
 .dial small { grid-column: 2 / -1; color: var(--muted); font-size: .8rem; line-height: 1.3; }
+.dial output { text-align: right; font-variant-numeric: tabular-nums; }
 .dial.unknown small { color: var(--danger); }
 .field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 
@@ -139,6 +146,10 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 2px 0 0; a
 .chip { min-height: 36px; padding: 4px 10px; font-size: .85rem; background: none; }
 .figure { font-size: clamp(2.6rem, 2rem + 3vw, 4rem); font-weight: 700; line-height: 1.1; letter-spacing: -.02em; }
 .figure small { font-size: 1rem; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.figure.second { font-size: clamp(1.7rem, 1.4rem + 1.2vw, 2.3rem); }
+.energy { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.energy h3 { margin: 0; font-size: .95rem; }
+.cross { position: fixed; z-index: 25; width: 1px; background: var(--ink); opacity: .55; pointer-events: none; }
 .spans { font-variant-numeric: tabular-nums; }
 
 .chart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
@@ -149,10 +160,14 @@ input[type=checkbox] { width: 20px; height: 20px; flex: none; margin: 2px 0 0; a
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 2px; flex: none; box-shadow: 0 0 0 1px var(--line); }
 .k-sky { background: var(--sky); } .k-solid { background: var(--solid); } .k-sun { background: var(--sun); }
+.k-filtered { background: var(--filtered); } .k-diffuse { background: var(--diffuse); }
+.k-glass { background: color-mix(in srgb, var(--sky) var(--through, 70%), var(--solid)); }
 .k-blocked { background: var(--blocked); } .k-possible { background: var(--possible); }
 .k-unseen { background: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, var(--unseen) 1.5px 4px); }
 .legend .k-path { box-shadow: none; height: 3px; width: 18px; background: var(--sun); }
 .legend .k-path.off { background: var(--path-off); }
+.legend .k-path.veiled { background: var(--filtered); }
+.legend .k-free { box-shadow: none; height: 0; width: 18px; border-radius: 0; border-top: 2px dashed var(--muted); }
 .coverage { display: grid; gap: 8px; font-size: .92rem; max-width: 70ch; }
 .check { display: flex; gap: 10px; align-items: flex-start; }
 .scroll { overflow-x: auto; }

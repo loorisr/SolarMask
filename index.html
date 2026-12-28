@@ -65,11 +65,19 @@
     </div>
 
     <div id="panel-sky" role="tabpanel" aria-labelledby="tab-sky" hidden>
+      <fieldset>
+        <legend>Mark as</legend>
+        <div class="tools">
+          <button type="button" data-material="solid" aria-pressed="true">Obstacle</button>
+          <button type="button" data-material="sky" aria-pressed="false">Sky</button>
+          <button type="button" data-material="glass" aria-pressed="false">See-through</button>
+          <button type="button" data-material="tree" aria-pressed="false">Tree that loses its leaves</button>
+        </div>
+      </fieldset>
+      <label class="dial full" id="glass-row" hidden><span>Lets through</span><input type="range" id="glass" min="10" max="95" step="5" value="70"><output id="glass-value">70%</output><small>For every see-through area: glass roof, blind, net, sparse branches.</small></label>
       <div class="tools" id="sky-tools">
-        <button type="button" data-tool="brush-solid" aria-pressed="true">Paint obstacle</button>
-        <button type="button" data-tool="brush-sky" aria-pressed="false">Paint sky</button>
-        <button type="button" data-tool="fill-solid" aria-pressed="false">Fill obstacle</button>
-        <button type="button" data-tool="fill-sky" aria-pressed="false">Fill sky</button>
+        <button type="button" data-tool="brush" aria-pressed="true">Brush</button>
+        <button type="button" data-tool="fill" aria-pressed="false">Fill an area</button>
         <button type="button" class="quiet" id="sky-undo">Undo</button>
         <button type="button" class="quiet" id="sky-detect">Detect again</button>
       </div>
@@ -105,13 +113,14 @@
         </div>
         <p class="figure" id="day-total"></p>
         <p class="spans" id="day-spans"></p>
+        <p class="spans note" id="day-filtered"></p>
       </div>
 
       <div class="chart">
         <h2>Solar mask</h2>
         <ul class="legend">
-          <li><i class="k-sky"></i>Sky</li><li><i class="k-solid"></i>Obstacle</li><li><i class="k-unseen"></i>Not photographed</li>
-          <li><i class="k-path"></i>Sun visible</li><li><i class="k-path off"></i>Sun hidden</li>
+          <li><i class="k-sky"></i>Sky</li><li><i class="k-solid"></i>Obstacle</li><li data-if-filtered hidden><i class="k-glass"></i>See-through</li><li><i class="k-unseen"></i>Not photographed</li>
+          <li><i class="k-path"></i>Sun visible</li><li data-if-filtered hidden><i class="k-path veiled"></i>Sun filtered</li><li><i class="k-path off"></i>Sun hidden</li>
         </ul>
         <canvas id="diagram" class="plot" role="img" aria-label="Sky and obstacles by azimuth and elevation, with sun paths"></canvas>
       </div>
@@ -124,7 +133,7 @@
       <div class="chart">
         <h2>Sun through the year</h2>
         <ul class="legend">
-          <li><i class="k-sun"></i>Direct sun</li><li><i class="k-blocked"></i>Behind an obstacle</li><li><i class="k-unseen"></i>Not photographed</li>
+          <li><i class="k-sun"></i>Direct sun</li><li data-if-filtered hidden><i class="k-filtered"></i>Filtered sun</li><li><i class="k-blocked"></i>Behind an obstacle</li><li><i class="k-unseen"></i>Not photographed</li>
         </ul>
         <canvas id="year" class="plot" role="img" aria-label="Direct sun by day of the year and time of day"></canvas>
         <p class="note" id="zone"></p>
@@ -132,20 +141,50 @@
 
       <div class="chart">
         <h2>Average hours per day</h2>
-        <ul class="legend"><li><i class="k-sun"></i>Direct sun</li><li><i class="k-unseen"></i>Not photographed</li><li><i class="k-possible"></i>Daylight</li></ul>
+        <ul class="legend"><li><i class="k-sun"></i>Direct sun</li><li data-if-filtered hidden><i class="k-filtered"></i>Filtered sun</li><li><i class="k-unseen"></i>Not photographed</li><li><i class="k-possible"></i>Daylight</li></ul>
         <canvas id="months" class="plot short" role="img" aria-label="Average daily hours of direct sun for each month"></canvas>
         <details><summary>Show as a table</summary><div class="scroll"><table id="months-table"></table></div></details>
         <p class="note">Hours when the sun is above the horizon and unobstructed. Clouds are not included.</p>
       </div>
+
+      <section class="energy" aria-labelledby="energy-title">
+        <h2 id="energy-title">Solar energy on the window</h2>
+        <div class="tools" role="group" aria-label="Weather">
+          <button type="button" data-weather="clear" aria-pressed="true">Clear sky</button>
+          <button type="button" data-weather="average" aria-pressed="false">Average weather</button>
+        </div>
+        <p class="note" id="weather-note" role="status"></p>
+        <div>
+          <p class="figure second" id="energy-total"></p>
+          <p id="energy-text"></p>
+        </div>
+        <div class="dials">
+          <div class="dial full"><label for="n-facing">Faces</label><input type="range" id="facing" min="0" max="360" step="1" aria-label="Direction the window faces"><input type="number" id="n-facing" min="0" max="360" step="1"><small id="facing-note"></small></div>
+          <div class="dial full"><label for="n-tilt">Slope</label><input type="range" id="tilt" min="0" max="90" step="1" aria-label="Slope of the window"><input type="number" id="n-tilt" min="0" max="90" step="1"><small>90° for an upright window, less for a roof window or a solar panel.</small></div>
+        </div>
+        <div class="chart">
+          <h3>Per month, in kWh/m²</h3>
+          <ul class="legend"><li><i class="k-sun"></i>Direct</li><li><i class="k-diffuse"></i>Diffuse</li><li><i class="k-possible"></i>Without obstacles</li></ul>
+          <canvas id="energy" class="plot short" role="img" aria-label="Direct and diffuse energy per month"></canvas>
+          <details><summary>Show as a table</summary><div class="scroll"><table id="energy-table"></table></div></details>
+        </div>
+        <div class="chart">
+          <h3 id="profile-title"></h3>
+          <ul class="legend"><li><i class="k-sun"></i>Direct</li><li><i class="k-diffuse"></i>Diffuse</li><li><i class="k-free"></i>Without obstacles</li></ul>
+          <canvas id="profile" class="plot short" role="img" aria-label="Direct and diffuse power through the selected day"></canvas>
+        </div>
+        <p class="note">Energy reaching the outside of the glass, per square metre. Direct is the sunbeam, diffuse is the light of the sky. Light reflected by the ground and by buildings is not included.</p>
+      </section>
 
       <div class="card">
         <h2>Download</h2>
         <div class="tools">
           <button type="button" data-export="png">Diagram (PNG)</button>
           <button type="button" data-export="csv">Mask (CSV)</button>
+          <button type="button" data-export="energy">Energy (CSV)</button>
           <button type="button" data-export="pvgis">Horizon for PVGIS</button>
         </div>
-        <p class="note" id="export-note">PVGIS accepts one horizon height per direction, so anything hanging above the sky, such as a balcony or the top of the window, is left out of that file.</p>
+        <p class="note" id="export-note">PVGIS accepts one horizon height per direction, so anything hanging above the sky, such as a balcony or the top of the window, is left out of that file. See-through areas count as sky when they let more than half the light through.</p>
       </div>
     </div>
   </section>
@@ -189,7 +228,8 @@
   </ul>
   <p><b>Do not trust the compass alone.</b> Window frames and radiators can turn it by 10° or more, which shifts the sun by 40 minutes. Match a landmark on the map, or tap the sun in a photo, to fix the heading.</p>
   <p><b>Correct the sky.</b> Detection confuses white walls with clouds now and then. Paint over any mistake.</p>
-  <p class="note">Everything is computed in your browser and photos are never uploaded. Opening the map loads tiles from OpenStreetMap, which reveals the area you look at. Typical accuracy is 1 to 3° once the heading has been checked.</p>
+  <p><b>Mark what light passes through.</b> A glass roof or a bare tree is neither sky nor obstacle. Paint it as see-through, or as a tree that loses its leaves: it then stops 96% of the sun in summer and 55% in winter.</p>
+  <p class="note">Everything is computed in your browser and photos are never uploaded. Opening the map loads tiles from OpenStreetMap, which reveals the area you look at. Average weather sends NASA POWER your position rounded to about 10 km. Typical accuracy is 1 to 3° once the heading has been checked.</p>
   <div class="actions end"><button type="button" class="primary" id="about-close">Close</button></div>
 </dialog>
 </body>

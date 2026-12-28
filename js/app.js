@@ -9,7 +9,9 @@ import * as charts from './charts.js';
 import * as stage from './stage.js';
 import { openLive } from './live.js';
 import { pickOnMap, parseCoords } from './map.js';
-import { save, maskCsv, pvgisHorizon, diagramPng } from './export.js';
+import * as R from './radiation.js';
+import { loadWeather } from './weather.js';
+import { save, maskCsv, pvgisHorizon, energyCsv, diagramPng } from './export.js';
 
 const $ = (id) => document.getElementById(id);
 const DISPLAY_SIZE = 1600, WORK_SIZE = 640;
@@ -17,9 +19,17 @@ const DEFAULT_FOCAL = 26; // mm equivalent of a typical phone main camera
 const ANDROID = /Android/i.test(navigator.userAgent);
 const today = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
 
+/** Small settings kept between visits; silently off when the browser blocks storage. */
+const store = {
+  get(key) { try { return localStorage.getItem(`solarmask.${key}`); } catch { return null; } },
+  set(key, value) { try { localStorage.setItem(`solarmask.${key}`, value); } catch { /* not kept */ } },
+};
+
 const state = {
   photos: [], current: 0, tab: 'align', tool: null, lines: [], marker: null,
   place: null, placeKind: null, day: today(), unseenIsSky: false, sun: null, grid: null,
+  material: 'solid', glass: 0.7, facing: null, tilt: 90,
+  weatherOn: store.get('weather') === 'average', weather: null, weatherError: null, irradiance: null,
 };
 const photo = () => state.photos[state.current];
 
@@ -154,7 +164,7 @@ function addPhoto(p, meta) {
 function select(i) {
   state.current = i;
   state.lines = []; state.marker = null;
-  setTool(state.tab === 'sky' ? state.tool ?? 'brush-solid' : null);
+  setTool(state.tab === 'sky' ? state.tool ?? 'brush' : null);
 }
 
 async function chooseFiles() {
@@ -197,8 +207,8 @@ async function openDemo() {
 // ---------------------------------------------------------------- location
 
 function setPlace(place, kind) {
-  state.place = place; state.placeKind = kind; state.sun = null;
-  localStorage.setItem('solarmask.place', JSON.stringify(place));
+  state.place = place; state.placeKind = kind; state.sun = null; state.weather = null; state.weatherError = null;
+  store.set('place', JSON.stringify(place));
   $('lat').value = place.lat.toFixed(5); $('lon').value = place.lon.toFixed(5);
   $('place-note').textContent = {
     photo: 'From the photo.', device: 'From this device.', map: 'Set on the map.', typed: '',
@@ -302,17 +312,18 @@ const HINTS = {
   verticals: 'Draw along an edge that is vertical in reality, such as a building corner or the window frame.',
   landmark: 'Tap something you can find on a map: a tower, a chimney, the corner of a distant building.',
   sun: 'Tap the centre of the sun in the photo.',
-  'brush-solid': 'Paint over anything that hides the sky.',
-  'brush-sky': 'Paint over sky that was marked as an obstacle.',
-  'fill-solid': 'Tap an area to mark everything of a similar colour around it as obstacle.',
-  'fill-sky': 'Tap an area to mark everything of a similar colour around it as sky.',
 };
+const MATERIAL_HINTS = {
+  solid: 'anything that hides the sky', sky: 'sky that was marked as an obstacle',
+  glass: 'what lets part of the light through, such as a glass roof', tree: 'the whole crown of the tree, gaps included',
+};
+const materialHint = () => (state.tool === 'fill' ? 'Tap to mark an area of similar colour: ' : 'Paint over ') + MATERIAL_HINTS[state.material] + '.';
 
 function setTool(tool) {
   state.tool = tool; state.lines = []; state.marker = null;
   for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === tool);
   $('sun-time').hidden = tool !== 'sun';
-  $('size-row').hidden = !tool?.startsWith('brush'); $('tolerance-row').hidden = !tool?.startsWith('fill');
+  $('size-row').hidden = tool !== 'brush'; $('tolerance-row').hidden = tool !== 'fill';
   if (tool === 'sun') $('taken-at').value = localDateTime(photo().takenAt ?? new Date());
   const canvas = $('photo');
   canvas.classList.toggle('active', !!tool);
@@ -328,7 +339,7 @@ function setHint(text, warn = false) {
     else if (p.sources.tilt.kind === 'unknown') { text = 'The tilt of the camera is unknown. Trace two vertical edges to find it.'; warn = true; }
     else if (state.tab === 'align') text = 'Vertical grid lines should run parallel to building edges, and the thick line should sit at the horizon.';
   }
-  $('hint').textContent = text ?? HINTS[state.tool] ?? '';
+  $('hint').textContent = text ?? HINTS[state.tool] ?? (state.tab === 'sky' ? materialHint() : '');
   $('hint').classList.toggle('warn', warn);
 }
 
@@ -337,7 +348,7 @@ const localDateTime = (d) => new Date(d - d.getTimezoneOffset() * 60000).toISOSt
 function setTab(tab) {
   state.tab = tab;
   for (const t of ['align', 'sky']) { $(`tab-${t}`).setAttribute('aria-selected', t === tab); $(`panel-${t}`).hidden = t !== tab; }
-  setTool(tab === 'sky' ? 'brush-solid' : null);
+  setTool(tab === 'sky' ? 'brush' : null);
 }
 
 async function useLandmark(x, y) {
@@ -405,11 +416,11 @@ function bindStage() {
     canvas.setPointerCapture(e.pointerId);
     if (tool === 'drag') grab = cam.projector(p.pose, p.lens, p.width, p.height).toSky(q.x * p.width, q.y * p.height);
     else if (tool === 'verticals') { state.lines = state.lines.slice(0, 1); state.lines.push([q.x, q.y, q.x, q.y]); grab = true; }
-    else if (tool.startsWith('brush')) { remember(p); last = px(p, q); grab = true; paintAt(p, last, last, tool === 'brush-sky' ? 1 : 0); }
-    else if (tool.startsWith('fill')) {
+    else if (tool === 'brush') { remember(p); last = px(p, q); grab = true; paintAt(p, last, last, M.PIXEL[state.material]); }
+    else if (tool === 'fill') {
       remember(p);
       const region = growRegion(p.rgba, p.width, p.height, Math.floor(q.x * p.width), Math.floor(q.y * p.height), +$('tolerance').value);
-      const value = tool === 'fill-sky' ? 1 : 0;
+      const value = M.PIXEL[state.material];
       for (let i = 0; i < region.length; i++) if (region[i]) p.mask[i] = value;
       p.maskVersion++;
       update();
@@ -424,7 +435,7 @@ function bindStage() {
       p.sources.yaw = known('Set by hand'); p.sources.tilt = known('Set by hand');
       update();
     } else if (state.tool === 'verticals') { const l = state.lines.at(-1); l[2] = q.x; l[3] = q.y; update('stage'); }
-    else if (state.tool?.startsWith('brush')) { const now = px(p, q); paintAt(p, last, now, state.tool === 'brush-sky' ? 1 : 0); last = now; update('stage'); }
+    else if (state.tool === 'brush') { const now = px(p, q); paintAt(p, last, now, M.PIXEL[state.material]); last = now; update('stage'); }
   });
   const end = (e) => {
     const was = grab; grab = null;
@@ -505,37 +516,138 @@ function drawResults() {
   if (!ready) return drawTodo(blind);
 
   const year = state.day.getFullYear();
-  if (!state.sun || state.sun.year !== year) state.sun = M.yearSun(state.place.lat, state.place.lon, year);
+  if (!state.sun || state.sun.year !== year) { state.sun = M.yearSun(state.place.lat, state.place.lon, year); state.irradiance = null; }
   state.grid = M.buildGrid(state.photos);
-  const analysis = M.analyseYear(state.grid, state.sun, state.unseenIsSky);
+  const passesOn = (d) => M.transmission(d, state.place.lat, { unseenIsSky: state.unseenIsSky, glass: state.glass });
+  state.passes = passesOn(charts.dayIndex(state.day));
+  const analysis = M.analyseYear(state.grid, state.sun, passesOn);
   const months = M.monthly(analysis);
   const range = charts.diagramRange(state.grid, state.sun, state.place.lat);
   drawDay();
   drawCoverage(analysis);
+  const veiled = [M.GLASS, M.TREE].find((v) => state.grid.includes(v));
+  for (const el of document.querySelectorAll('[data-if-filtered]')) {
+    el.hidden = !veiled;
+    if (veiled) el.style.setProperty('--through', `${Math.round(state.passes[veiled] * 100)}%`);
+  }
 
   const theme = charts.readTheme(document.documentElement);
   const draw = (id, fn, data) => { const { ctx, w, h } = charts.prepare($(id)); picks[id] = fn(ctx, w, h, theme, data); };
-  state.diagram = { grid: state.grid, range, place: state.place, day: state.day, unseenIsSky: state.unseenIsSky, zone: zone() };
+  state.diagram = { grid: state.grid, range, place: state.place, day: state.day, passes: state.passes, zone: zone() };
   draw('diagram', charts.drawDiagram, state.diagram);
   draw('year', charts.drawYear, { analysis, day: state.day });
-  draw('months', charts.drawMonths, { months });
+  draw('months', charts.drawColumns, {
+    unit: ' h', step: 4,
+    months: months.map((m) => ({
+      back: m.possible, stack: [{ value: m.direct, fill: theme.sun }, { value: m.filtered, fill: theme.filtered }, { value: m.unseen, fill: 'hatch' }],
+      tip: {
+        title: `${charts.duration(m.direct * 60)} a day`,
+        text: `${charts.MONTHS[m.month]}, of ${charts.duration(m.possible * 60)} of daylight`
+          + (m.filtered > 0.05 ? `\n${charts.duration(m.filtered * 60)} filtered` : '')
+          + (m.unseen > 0.05 ? `\n${charts.duration(m.unseen * 60)} not photographed` : ''),
+      },
+    })),
+  });
+  drawEnergy(draw, theme, passesOn);
   $('zone').textContent = `Local time, ${zone()}. Tap a day to select it.`;
 
-  const row = (cells, tag) => { const tr = document.createElement('tr'); tr.append(...cells.map((c) => { const el = document.createElement(tag); el.textContent = c; return el; })); return tr; };
-  $('months-table').replaceChildren(row(['Month', 'Direct sun', 'Not photographed', 'Daylight'], 'th'),
-    ...months.map((m) => row([charts.MONTHS[m.month], charts.duration(m.direct * 60), charts.duration(m.unseen * 60), charts.duration(m.possible * 60)], 'td')));
+  fillTable('months-table', ['Month', 'Direct sun', 'Filtered', 'Not photographed', 'Daylight'],
+    months.map((m) => [charts.MONTHS[m.month], ...[m.direct, m.filtered, m.unseen, m.possible].map((v) => charts.duration(v * 60))]));
+}
+
+function fillTable(id, head, rows) {
+  const row = (cells, tag) => {
+    const tr = document.createElement('tr');
+    tr.append(...cells.map((c) => { const el = document.createElement(tag); el.textContent = c; return el; }));
+    return tr;
+  };
+  $(id).replaceChildren(row(head, 'th'), ...rows.map((r) => row(r, 'td')));
+}
+
+// ---------------------------------------------------------------- energy
+
+/** Direction the window faces: as set, or else the middle of the photographed directions. */
+function facing() {
+  if (state.facing != null) return state.facing;
+  let x = 0, y = 0;
+  for (const p of state.photos) { x += Math.sin((p.pose.yaw * Math.PI) / 180); y += Math.cos((p.pose.yaw * Math.PI) / 180); }
+  return Math.round(mod360((Math.atan2(x, y) * 180) / Math.PI));
+}
+
+function drawEnergy(draw, theme, passesOn) {
+  if (state.weatherOn && !state.weather && !state.weatherError) fetchWeather();
+  const weather = state.weatherOn ? state.weather : null;
+  const plane = { facing: facing(), tilt: state.tilt }, sum = (a) => a.reduce((s, v) => s + v, 0);
+  state.irradiance ??= R.yearIrradiance(state.sun, weather);
+  const e = R.yearEnergy({ grid: state.grid, sun: state.sun, irradiance: state.irradiance, plane, passesOn });
+  const [direct, diffuse, openDirect, openDiffuse] = ['direct', 'diffuse', 'openDirect', 'openDiffuse'].map((k) => R.perMonth(e[k], state.sun.year));
+  state.energy = direct.map((v, m) => ({ direct: v, diffuse: diffuse[m], open: openDirect[m] + openDiffuse[m] }));
+
+  const D = sum(direct), F = sum(diffuse), free = sum(openDirect) + sum(openDiffuse), more = sum(e.unseen);
+  const total = $('energy-total'), small = document.createElement('small');
+  total.textContent = `${Math.round(D) + Math.round(F)} kWh/m²`;
+  small.textContent = ' a year'; total.append(small);
+  $('energy-text').textContent = `${Math.round(D)} direct and ${Math.round(F)} diffuse. `
+    + (free > 0 ? `Obstacles take away ${Math.round(100 * (1 - (D + F) / free))}% of what this window would receive in the open. ` : '')
+    + (more > Math.max(5, 0.03 * free) ? `Directions that were not photographed count as blocked. They would add up to ${Math.round(more)} kWh/m² if they were open sky.` : '');
+
+  for (const b of document.querySelectorAll('[data-weather]')) b.setAttribute('aria-pressed', (b.dataset.weather === 'average') === state.weatherOn);
+  $('weather-note').textContent = !state.weatherOn
+    ? 'As if there was never a cloud. Average weather uses 25 years of NASA data and sends NASA your position rounded to about 10 km.'
+    : state.weatherError ? `${state.weatherError} The figures below are for a clear sky.`
+    : weather ? 'Average of 2001 to 2025 with clouds, from NASA POWER.' : 'Loading average weather. The figures below are for a clear sky.';
+  for (const [id, v] of [['facing', plane.facing], ['tilt', plane.tilt]]) {
+    $(id).value = v;
+    if (document.activeElement !== $(`n-${id}`)) $(`n-${id}`).value = v;
+  }
+  $('facing-note').textContent = `${charts.compass(plane.facing)}. ${state.facing == null ? 'Assumed from the middle of your photos. Set it to the direction straight out of the window.' : 'Set by hand.'}`;
+
+  const show = (v) => v.toFixed(v < 10 ? 1 : 0);
+  draw('energy', charts.drawColumns, {
+    digits: 0, sumLabel: true,
+    months: state.energy.map((m, i) => ({
+      back: m.open, stack: [{ value: m.diffuse, fill: theme.diffuse }, { value: m.direct, fill: theme.sun }],
+      tip: { title: `${show(m.direct + m.diffuse)} kWh/m²`, text: `${charts.MONTHS[i]}: ${show(m.direct)} direct, ${show(m.diffuse)} diffuse\nWithout obstacles ${show(m.open)}` },
+    })),
+  });
+  fillTable('energy-table', ['Month', 'Direct', 'Diffuse', 'Total', 'Without obstacles'],
+    state.energy.map((m, i) => [charts.MONTHS[i], ...[m.direct, m.diffuse, m.direct + m.diffuse, m.open].map((v) => v.toFixed(1))]));
+
+  const day = charts.dayIndex(state.day);
+  const profile = R.dayProfile({ grid: state.grid, date: state.day, day, place: state.place, plane, weather, passes: state.passes, step: 2 });
+  const kwh = (key) => profile.reduce((s, p) => s + p[key] / 30000, 0); // 2-minute steps
+  $('profile-title').textContent = `${charts.dayLabel(state.day)}${weather ? ', average weather' : ', clear sky'}: ${(kwh('direct') + kwh('diffuse')).toFixed(2)} kWh/m², ${kwh('direct').toFixed(2)} direct and ${kwh('diffuse').toFixed(2)} diffuse`;
+  draw('profile', charts.drawProfile, { profile });
+}
+
+let fetching = null;
+async function fetchWeather() {
+  const place = state.place;
+  if (fetching === place) return;
+  fetching = place;
+  let weather = null, error = null;
+  try { weather = await loadWeather(place); } catch (e) {
+    console.warn(e);
+    error = 'Average weather could not be loaded. Choose Average weather again to retry.';
+  }
+  if (fetching === place) fetching = null;
+  if (state.place !== place) return; // moved meanwhile
+  state.weather = weather; state.weatherError = error; state.irradiance = null;
+  update();
 }
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 function drawDay() {
-  const d = M.analyseDay(state.grid, state.day, state.place.lat, state.place.lon, state.unseenIsSky);
+  const d = M.analyseDay(state.grid, state.day, state.place.lat, state.place.lon, state.passes);
   const time = (t) => t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const total = $('day-total'), small = document.createElement('small');
   total.textContent = d.intervals.length ? charts.duration(d.minutes) : 'None';
   small.textContent = d.rise ? `  of ${charts.duration((d.set - d.rise) / 60000)} of daylight` : '  The sun does not rise that day';
   total.append(small);
-  $('day-spans').textContent = d.intervals.map((i) => `${time(i.from)} to ${time(i.to)}`).join(', ');
+  const spans = (list) => list.map((i) => `${time(i.from)} to ${time(i.to)}`).join(', ');
+  $('day-spans').textContent = spans(d.intervals);
+  $('day-filtered').textContent = d.filtered.length ? `Filtered by glass or branches: ${charts.duration(d.filteredMinutes)}, ${spans(d.filtered)}` : '';
   $('day').value = `${state.day.getFullYear()}-${String(state.day.getMonth() + 1).padStart(2, '0')}-${String(state.day.getDate()).padStart(2, '0')}`;
 }
 
@@ -578,12 +690,20 @@ function bindTips() {
   const tip = document.createElement('div');
   tip.className = 'tip'; tip.hidden = true;
   document.body.append(tip);
-  for (const id of ['diagram', 'year', 'months']) {
+  const cross = document.createElement('div');
+  cross.className = 'cross'; cross.hidden = true;
+  document.body.append(cross);
+  const hide = () => { tip.hidden = cross.hidden = true; };
+  for (const id of ['diagram', 'year', 'months', 'energy', 'profile']) {
     const canvas = $(id);
     const show = (e) => {
       const hit = picks[id]?.(e.offsetX, e.offsetY);
-      tip.hidden = !hit;
+      tip.hidden = !hit; cross.hidden = !hit?.cross;
       if (!hit) return;
+      if (hit.cross) {
+        const r = canvas.getBoundingClientRect();
+        cross.style.cssText = `left:${r.left + hit.cross.x}px;top:${r.top + hit.cross.top}px;height:${hit.cross.bottom - hit.cross.top}px`;
+      }
       const b = document.createElement('b');
       b.textContent = hit.title;
       tip.replaceChildren(b, hit.text);
@@ -593,9 +713,9 @@ function bindTips() {
     };
     canvas.addEventListener('pointermove', show);
     canvas.addEventListener('pointerdown', show);
-    canvas.addEventListener('pointerleave', () => { tip.hidden = true; });
+    canvas.addEventListener('pointerleave', hide);
   }
-  addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
+  addEventListener('scroll', hide, { passive: true });
   $('year').addEventListener('click', (e) => { const hit = picks.year?.(e.offsetX, e.offsetY); if (hit) { state.day = hit.date; update(); } });
 }
 
@@ -603,8 +723,12 @@ async function runExport(kind) {
   clearTimeout(heavyTimer); drawResults(); // settle any change still waiting to be drawn
   const day = new Date().toISOString().slice(0, 10);
   if (kind === 'png') save(await diagramPng(state.diagram), `solar-mask-${day}.png`);
-  if (kind === 'csv') save(new Blob([maskCsv(state.grid, state.unseenIsSky)], { type: 'text/csv' }), `solar-mask-${day}.csv`);
-  if (kind === 'pvgis') save(new Blob([pvgisHorizon(state.grid, state.unseenIsSky)], { type: 'text/plain' }), `pvgis-horizon-${day}.txt`);
+  // These formats have no seasons: a deciduous tree counts with its yearly average.
+  const passes = [...state.passes];
+  passes[M.TREE] = (M.TREE_IN_LEAF + M.TREE_BARE) / 2;
+  if (kind === 'csv') save(new Blob([maskCsv(state.grid, passes)], { type: 'text/csv' }), `solar-mask-${day}.csv`);
+  if (kind === 'energy') save(new Blob([energyCsv(state.energy)], { type: 'text/csv' }), `solar-energy-${day}.csv`);
+  if (kind === 'pvgis') save(new Blob([pvgisHorizon(state.grid, passes)], { type: 'text/plain' }), `pvgis-horizon-${day}.txt`);
 }
 
 function start() {
@@ -665,6 +789,30 @@ function start() {
       update();
     });
   }
+  for (const b of document.querySelectorAll('[data-material]')) {
+    b.addEventListener('click', () => {
+      state.material = b.dataset.material;
+      for (const o of document.querySelectorAll('[data-material]')) o.setAttribute('aria-pressed', o === b);
+      $('glass-row').hidden = state.material !== 'glass';
+      setHint();
+    });
+  }
+  $('glass').addEventListener('input', (e) => { state.glass = e.target.value / 100; $('glass-value').textContent = `${e.target.value}%`; update(); });
+  for (const id of ['facing', 'tilt']) {
+    const set = (e) => {
+      const v = parseFloat(e.target.value), max = +$(id).max;
+      if (!Number.isFinite(v)) return;
+      state[id] = Math.max(0, Math.min(max, v)); update();
+    };
+    $(id).addEventListener('input', set); $(`n-${id}`).addEventListener('change', set);
+  }
+  for (const b of document.querySelectorAll('[data-weather]')) {
+    b.addEventListener('click', () => {
+      state.weatherOn = b.dataset.weather === 'average'; state.weatherError = null; state.irradiance = null;
+      store.set('weather', b.dataset.weather);
+      update();
+    });
+  }
   $('unseen-open').addEventListener('change', (e) => { state.unseenIsSky = e.target.checked; update(); });
   for (const b of document.querySelectorAll('[data-export]')) b.addEventListener('click', () => runExport(b.dataset.export));
   $('about-open').addEventListener('click', () => $('about').showModal());
@@ -682,7 +830,7 @@ function start() {
   document.fonts?.ready.then(() => update());
 
   try {
-    const p = JSON.parse(localStorage.getItem('solarmask.place'));
+    const p = JSON.parse(store.get('place'));
     if (Number.isFinite(p?.lat) && Number.isFinite(p?.lon)) setPlace(p, 'stored');
   } catch { /* nothing stored */ }
 }

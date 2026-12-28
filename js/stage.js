@@ -1,6 +1,7 @@
 // The photo with its overlays: direction grid and sun paths, sky/obstacle tint, tool markers.
 
 import { projector } from './camera.js';
+import { PIXEL } from './mask.js';
 import { compass, sunPath, referenceDays, dayLabel } from './charts.js';
 
 const FONT = '12px B612, "Segoe UI", system-ui, sans-serif';
@@ -85,13 +86,16 @@ export function drawSun(ctx, w, h, pose, lens, place, day) {
   }
 }
 
-/** Tint obstacles. The tint is cached on the photo until its mask version changes. */
+/** Tint everything that is not sky: solid blue, striped for see-through, green for trees. The tint is cached on the photo until its mask version changes. */
 export function drawObstacles(ctx, w, h, photo) {
   if (photo.tintVersion !== photo.maskVersion) {
     photo.tint ??= new OffscreenCanvas(photo.width, photo.height);
     const c = photo.tint.getContext('2d'), img = c.createImageData(photo.width, photo.height);
     for (let i = 0; i < photo.mask.length; i++) {
-      if (!photo.mask[i]) { img.data[i * 4] = 20; img.data[i * 4 + 1] = 62; img.data[i * 4 + 2] = 98; img.data[i * 4 + 3] = 168; }
+      const m = photo.mask[i];
+      if (m === PIXEL.sky) continue;
+      const stripe = (i % photo.width + Math.floor(i / photo.width)) % 10 < 5;
+      img.data.set(m === PIXEL.tree ? [26, 104, 62, stripe ? 175 : 120] : [20, 62, 98, m === PIXEL.solid ? 168 : stripe ? 170 : 50], i * 4);
     }
     c.putImageData(img, 0, 0);
     photo.tintVersion = photo.maskVersion;

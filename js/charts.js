@@ -14,7 +14,7 @@ export function readTheme(element) {
   return {
     paper: get('paper'), panel: get('panel'), ink: get('ink'), muted: get('muted'), line: get('line'), sun: get('sun'),
     sky: get('sky'), solid: get('solid'), blocked: get('blocked'), possible: get('possible'),
-    unseen: get('unseen'), hatch: get('hatch'), off: get('path-off'), font: 'B612, "Segoe UI", system-ui, sans-serif',
+    filtered: get('filtered'), diffuse: get('diffuse'), unseen: get('unseen'), hatch: get('hatch'), off: get('path-off'), font: 'B612, "Segoe UI", system-ui, sans-serif',
   };
 }
 
@@ -94,7 +94,7 @@ export function sunPath(day, place, step = 5) {
 export const referenceDays = (year) => [new Date(year, 11, 21), new Date(year, 2, 20), new Date(year, 5, 21)];
 export const dayLabel = (d) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-export function drawDiagram(ctx, w, h, t, { grid, range, place, day, unseenIsSky }) {
+export function drawDiagram(ctx, w, h, t, { grid, range, place, day, passes }) {
   const box = { x: 34, y: 8, w: w - 42, h: h - 44 };
   const X = (az) => box.x + ((az - range.from) / (range.to - range.from)) * box.w;
   const Y = (el) => box.y + box.h - (el / range.top) * box.h;
@@ -103,11 +103,12 @@ export function drawDiagram(ctx, w, h, t, { grid, range, place, day, unseenIsSky
   hatch(ctx, box.x, box.y, box.w, box.h, t);
 
   const cols = Math.round((range.to - range.from) / M.STEP), rows = Math.round(range.top / M.STEP);
-  const sky = rgb(t.sky), solid = rgb(t.solid), first = Math.round(mod360(range.from) / M.STEP);
+  const sky = rgb(t.sky), solid = rgb(t.solid);
+  const colours = passes.map((p, k) => (k === M.UNSEEN ? null : Array.from(sky, (v, i) => solid[i] + (v - solid[i]) * p)));
+  const first = Math.round(mod360(range.from) / M.STEP);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(raster(cols, rows, (x, y) => {
-    const v = grid[(rows - 1 - y) * M.COLS + ((first + x) % M.COLS)];
-    return v === M.SKY ? sky : v === M.OBSTACLE ? solid : null;
+    return colours[grid[(rows - 1 - y) * M.COLS + ((first + x) % M.COLS)]];
   }), box.x, box.y, box.w, box.h);
   ctx.imageSmoothingEnabled = true;
 
@@ -134,7 +135,8 @@ export function drawDiagram(ctx, w, h, t, { grid, range, place, day, unseenIsSky
   // Sun paths: amber where the sun is visible, grey where something hides it.
   ctx.save();
   ctx.beginPath(); ctx.rect(box.x, box.y, box.w, box.h); ctx.clip();
-  const lit = (p) => { const v = M.cellAt(grid, p.az, Math.max(0, p.el)); return v === M.SKY || (v === M.UNSEEN && unseenIsSky); };
+  const stateAt = (p) => M.stateOf(M.cellAt(grid, p.az, Math.max(0, p.el)), passes);
+  const colourOf = { [M.SUN]: t.sun, [M.FILTERED]: t.filtered, [M.BLOCKED]: t.off, [M.NOT_SEEN]: t.off };
   const drawPath = (points, width) => {
     const run = (colour, lineWidth, only) => {
       ctx.strokeStyle = colour; ctx.lineWidth = lineWidth; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -142,14 +144,15 @@ export function drawDiagram(ctx, w, h, t, { grid, range, place, day, unseenIsSky
       for (let i = 1; i < points.length; i++) {
         const a = points[i - 1], b = points[i];
         const xa = X(unwrap(a.az)), xb = X(unwrap(b.az));
-        if (b.minutes - a.minutes > 60 || Math.abs(xa - xb) > box.w / 2 || (only != null && lit(b) !== only)) continue;
+        if (b.minutes - a.minutes > 60 || Math.abs(xa - xb) > box.w / 2 || (only != null && !only.includes(stateAt(b)))) continue;
         ctx.moveTo(xa, Y(a.el)); ctx.lineTo(xb, Y(b.el));
       }
       ctx.stroke();
     };
     run(t.panel, width + 2.5);
-    run(t.off, width, false);
-    run(t.sun, width, true);
+    run(t.off, width, [M.BLOCKED, M.NOT_SEEN]);
+    run(t.filtered, width, [M.FILTERED]);
+    run(t.sun, width, [M.SUN]);
   };
   for (const d of referenceDays(day.getFullYear())) drawPath(sunPath(d, place), 1.5);
   const today = sunPath(day, place);
@@ -167,7 +170,7 @@ export function drawDiagram(ctx, w, h, t, { grid, range, place, day, unseenIsSky
   for (const p of today) {
     if (p.minutes % 60 || p.el < 0) continue;
     const x = X(unwrap(p.az)), y = Y(p.el), hour = p.minutes / 60;
-    ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = lit(p) ? t.sun : t.off; ctx.fill();
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fillStyle = colourOf[stateAt(p)]; ctx.fill();
     ctx.lineWidth = 2; ctx.strokeStyle = t.panel; ctx.stroke();
     if (hour % every === 0 && y < box.y + box.h - 18) label(ctx, `${hour}h`, x, y + 14, t.ink, t.panel);
   }
@@ -178,7 +181,7 @@ export function drawDiagram(ctx, w, h, t, { grid, range, place, day, unseenIsSky
     const az = mod360(range.from + ((px - box.x) / box.w) * (range.to - range.from));
     const el = ((box.y + box.h - py) / box.h) * range.top;
     const v = M.cellAt(grid, az, Math.min(89.9, el));
-    return { title: ['Not photographed', 'Sky', 'Obstacle'][v], text: `${compass(az)} ${az.toFixed(0)}°, ${el.toFixed(0)}° up` };
+    return { title: ['Not photographed', 'Sky', 'Obstacle', 'See-through', 'Tree'][v] + (v > M.OBSTACLE ? `, lets ${Math.round(passes[v] * 100)}% through` : ''), text: `${compass(az)} ${az.toFixed(0)}°, ${el.toFixed(0)}° up` };
   };
 }
 
@@ -197,7 +200,7 @@ export function drawYear(ctx, w, h, t, { analysis, day }) {
   const Y = (slot) => box.y + ((slot - first) / n) * box.h, X = (d) => box.x + (d / analysis.days) * box.w;
   ctx.clearRect(0, 0, w, h);
 
-  const sun = rgb(t.sun), blocked = rgb(t.blocked);
+  const sun = rgb(t.sun), blocked = rgb(t.blocked), filtered = rgb(t.filtered);
   const hatchA = rgb(t.unseen), hatchB = rgb(t.hatch);
   // One pixel per device-independent pixel keeps the hatching even.
   const cols = Math.round(box.w), rows = Math.round(box.h);
@@ -205,7 +208,7 @@ export function drawYear(ctx, w, h, t, { analysis, day }) {
     const d = Math.min(analysis.days - 1, Math.floor((x / cols) * analysis.days));
     const s = Math.min(M.SLOTS - 1, first + Math.floor((y / rows) * n));
     const v = analysis.states[d * M.SLOTS + s];
-    return v === M.SUN ? sun : v === M.BLOCKED ? blocked : v === M.NOT_SEEN ? ((x + y) % 6 === 0 ? hatchB : hatchA) : null;
+    return v === M.SUN ? sun : v === M.BLOCKED ? blocked : v === M.FILTERED ? filtered : v === M.NOT_SEEN ? ((x + y) % 6 === 0 ? hatchB : hatchA) : null;
   }), box.x, box.y, box.w, box.h);
 
   ctx.font = `11.5px ${t.font}`; ctx.textBaseline = 'middle'; ctx.textAlign = 'right'; ctx.lineWidth = 1;
@@ -231,7 +234,7 @@ export function drawYear(ctx, w, h, t, { analysis, day }) {
     const d = Math.floor(((px - box.x) / box.w) * analysis.days), s = first + Math.floor(((py - box.y) / box.h) * n);
     const date = new Date(analysis.year, 0, 1 + d);
     return {
-      date, title: ['Sun below the horizon', 'Direct sun', 'Behind an obstacle', 'Not photographed'][analysis.states[d * M.SLOTS + s]],
+      date, title: ['Sun below the horizon', 'Direct sun', 'Behind an obstacle', 'Not photographed', 'Filtered sun'][analysis.states[d * M.SLOTS + s]],
       text: `${dayLabel(date)}, ${clock(s * M.SLOT)}\n${duration(analysis.direct[d] * 60)} of sun that day`,
     };
   };
@@ -243,40 +246,90 @@ export function duration(minutes) {
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
 }
 
-export function drawMonths(ctx, w, h, t, { months }) {
-  const box = { x: 34, y: 18, w: w - 42, h: h - 42 };
-  const max = Math.max(4, Math.ceil(Math.max(...months.map((m) => m.possible)) / 4) * 4);
-  const Y = (v) => box.y + box.h - (v / max) * box.h, slot = box.w / 12, bar = Math.min(24, slot * 0.66);
+/**
+ * Twelve stacked columns. Each month: {stack: [{value, fill}], back, tip: {title, text}}, with `fill` a
+ * colour or 'hatch', `back` the height of the pale column behind. The first segment, or the whole stack
+ * when `sumLabel` is set, is labelled.
+ */
+export function drawColumns(ctx, w, h, t, { months, unit = '', step, digits = 1, sumLabel = false }) {
+  const box = { x: 40, y: 18, w: w - 48, h: h - 42 };
+  const top = Math.max(...months.map((m) => Math.max(m.back, m.stack.reduce((s, q) => s + q.value, 0))), 0.001);
+  const nice = step ?? [0.5, 1, 2, 5, 10, 20, 50, 100].find((s) => top / s <= 5) ?? 200;
+  const max = Math.max(nice, Math.ceil(top / nice) * nice);
+  const Y = (v) => box.y + box.h - (v / max) * box.h, slot = box.w / 12, bar = Math.min(24, slot * 0.66), base = box.y + box.h;
   ctx.clearRect(0, 0, w, h);
   ctx.font = `11.5px ${t.font}`; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
-  for (let v = 0; v <= max; v += 4) {
+  for (let v = 0; v <= max + 1e-9; v += nice) {
     ctx.strokeStyle = t.line; ctx.beginPath(); ctx.moveTo(box.x, Y(v)); ctx.lineTo(box.x + box.w, Y(v)); ctx.stroke();
-    label(ctx, `${v} h`, box.x - 6, Y(v), t.muted);
+    label(ctx, `${+v.toFixed(1)}${unit}`, box.x - 6, Y(v), t.muted);
   }
-  const column = (x, v, colour) => {
-    if (v <= 0) return;
-    ctx.fillStyle = colour; ctx.beginPath();
-    ctx.roundRect(x, Y(v), bar, box.y + box.h - Y(v), [Math.min(4, box.y + box.h - Y(v)), Math.min(4, box.y + box.h - Y(v)), 0, 0]);
-    ctx.fill();
+  const rect = (x, y, height, fill, rounded) => {
+    if (fill === 'hatch') return hatch(ctx, x, y, bar, height, t);
+    const r = rounded ? Math.min(4, height) : 0;
+    ctx.fillStyle = fill; ctx.beginPath(); ctx.roundRect(x, y, bar, height, [r, r, 0, 0]); ctx.fill();
   };
-  ctx.textAlign = 'center';
   months.forEach((m, i) => {
     const x = box.x + slot * i + (slot - bar) / 2;
-    column(x, m.possible, t.possible);
-    if (m.unseen > 0.05) { // stacked on the sun: hours nobody can tell from these photos
-      const y = Y(m.direct + m.unseen), bottom = Y(m.direct);
-      ctx.fillStyle = t.paper; ctx.fillRect(x, y - 2, bar, bottom - y + 2);
-      hatch(ctx, x, y, bar, bottom - y, t);
-    }
-    column(x, m.direct, t.sun);
-    ctx.textBaseline = 'top'; label(ctx, w < 460 ? MONTHS[i][0] : MONTHS[i], x + bar / 2, box.y + box.h + 7, t.muted);
-    ctx.textBaseline = 'bottom'; label(ctx, m.direct.toFixed(1), x + bar / 2, Y(m.direct) - 2, t.ink, m.unseen > 0.05 ? t.unseen : null);
+    if (m.back > 0) rect(x, Y(m.back), base - Y(m.back), t.possible, true);
+    const parts = m.stack.filter((q) => (q.value / max) * box.h > 0.5);
+    let sum = 0;
+    parts.forEach((q, k) => {
+      const bottom = Y(sum) - (k ? 2 : 0), y = Math.min(Y(sum + q.value), bottom - 0.5);
+      if (k) { ctx.fillStyle = t.paper; ctx.fillRect(x, bottom, bar, 2); } // surface gap between segments
+      rect(x, y, bottom - y, q.fill, k === parts.length - 1);
+      sum += q.value;
+    });
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top'; label(ctx, w < 460 ? MONTHS[i][0] : MONTHS[i], x + bar / 2, base + 7, t.muted);
+    const shown = sumLabel ? m.stack.reduce((s, q) => s + q.value, 0) : m.stack[0].value;
+    const above = !sumLabel && parts.some((q) => q !== m.stack[0]);
+    ctx.textBaseline = 'bottom'; label(ctx, shown.toFixed(digits), x + bar / 2, Y(shown) - 2, t.ink, above ? t.paper : null);
   });
   return (px, py) => {
     const i = Math.floor((px - box.x) / slot);
-    if (i < 0 || i > 11 || py < 0 || py > h) return null;
-    return { title: `${duration(months[i].direct * 60)} a day`, text: `${MONTHS[i]}, of ${duration(months[i].possible * 60)} of daylight`
-      + (months[i].unseen > 0.05 ? `\n${duration(months[i].unseen * 60)} not photographed` : '') };
+    return i < 0 || i > 11 || py < 0 || py > h ? null : months[i].tip;
+  };
+}
+
+/** Power through a day: diffuse and direct stacked, with the unobstructed total as a dashed line. */
+export function drawProfile(ctx, w, h, t, { profile }) {
+  const box = { x: 50, y: 12, w: w - 58, h: h - 36 };
+  const up = profile.filter((p) => p.free > 0 || p.diffuse > 0);
+  const from = up.length ? Math.floor(up[0].minutes / 60) : 6, to = up.length ? Math.ceil(up.at(-1).minutes / 60) : 18;
+  const top = Math.max(50, ...profile.map((p) => Math.max(p.free, p.direct + p.diffuse)));
+  const nice = [20, 50, 100, 200, 250].find((s) => top / s <= 5) ?? 500, max = Math.ceil(top / nice) * nice;
+  const X = (m) => box.x + ((m / 60 - from) / (to - from)) * box.w, Y = (v) => box.y + box.h - (v / max) * box.h;
+  ctx.clearRect(0, 0, w, h);
+  ctx.font = `11.5px ${t.font}`; ctx.lineWidth = 1; ctx.textBaseline = 'middle'; ctx.textAlign = 'right';
+  for (let v = 0; v <= max; v += nice) {
+    ctx.strokeStyle = t.line; ctx.beginPath(); ctx.moveTo(box.x, Y(v)); ctx.lineTo(box.x + box.w, Y(v)); ctx.stroke();
+    label(ctx, v === max ? `${v} W` : `${v}`, box.x - 6, Y(v), t.muted);
+  }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  const every = to - from > 9 && w < 460 ? 3 : 2;
+  for (let hour = Math.ceil(from / every) * every; hour <= to; hour += every) label(ctx, `${hour}h`, X(hour * 60), box.y + box.h + 7, t.muted);
+
+  const inside = profile.filter((p) => p.minutes >= from * 60 && p.minutes <= to * 60);
+  const area = (low, high, colour) => {
+    ctx.beginPath();
+    inside.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p.minutes), Y(high(p))));
+    [...inside].reverse().forEach((p) => ctx.lineTo(X(p.minutes), Y(low(p))));
+    ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
+  };
+  area(() => 0, (p) => p.diffuse, t.diffuse);
+  area((p) => p.diffuse, (p) => p.diffuse + p.direct, t.sun);
+  ctx.beginPath();
+  inside.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p.minutes), Y(p.free)));
+  ctx.strokeStyle = t.muted; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+
+  return (px, py) => {
+    if (px < box.x || px > box.x + box.w || py < 0 || py > h || !inside.length) return null;
+    const minute = (from + ((px - box.x) / box.w) * (to - from)) * 60;
+    const p = inside.reduce((a, b) => (Math.abs(b.minutes - minute) < Math.abs(a.minutes - minute) ? b : a));
+    return {
+      title: `${Math.round(p.direct + p.diffuse)} W/m²`, cross: { x: X(p.minutes), top: box.y, bottom: box.y + box.h },
+      text: `${clock(p.minutes)}\nDirect ${Math.round(p.direct)}, diffuse ${Math.round(p.diffuse)}\nWithout obstacles ${Math.round(p.free)}`,
+    };
   };
 }
 export { MONTHS };

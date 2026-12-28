@@ -108,6 +108,7 @@ test('tilt is recovered from the vertical edges of the picture', () => {
   }
 });
 
+const CLOSED = mask.transmission(0, 48);
 const photos = shots.map((s) => ({ ...s, width: W, height: H, mask: detectSky(s.rgba, W, H) }));
 const grid = mask.buildGrid(photos);
 
@@ -126,10 +127,10 @@ test('three photos reproduce the known mask', () => {
 });
 
 test('limits follow rooftops and the window frame', () => {
-  const l = mask.limits(grid, false);
+  const l = mask.limits(grid, CLOSED);
   near(l[130].lower, 31, 1); near(l[165].lower, 12, 1); near(l[190].lower, 23, 1); near(l[154].lower, 4, 1);
   assert.deepEqual([l[0].lower, l[0].upper], [90, 90]);
-  assert.equal(mask.limits(grid, true)[0].lower, 0);
+  assert.equal(mask.limits(grid, mask.transmission(0, 48, { unseenIsSky: true }))[0].lower, 0);
 });
 
 test('hours of sun match the ones computed from the exact scene', () => {
@@ -139,11 +140,11 @@ test('hours of sun match the ones computed from the exact scene', () => {
     exact[r * mask.COLS + c] = sceneIsSky((c + 0.5) * mask.STEP, (r + 0.5) * mask.STEP) ? mask.SKY : mask.OBSTACLE;
   }
   const sun = mask.yearSun(lat, lon, 2026);
-  const got = mask.monthly(mask.analyseYear(grid, sun, false));
-  const want = mask.monthly(mask.analyseYear(exact, sun, false));
+  const got = mask.monthly(mask.analyseYear(grid, sun, () => CLOSED));
+  const want = mask.monthly(mask.analyseYear(exact, sun, () => CLOSED));
   for (const m of [0, 1, 2, 8, 9, 10, 11]) near(got[m].direct, want[m].direct, 0.25, `month ${m + 1}`);
   near(got[5].possible, 16.1, 0.15, 'June daylight in Paris');
   near(got[11].possible, 8.3, 0.15, 'December daylight in Paris');
-  const day = mask.analyseDay(grid, new Date(2026, 11, 21), lat, lon, false);
+  const day = mask.analyseDay(grid, new Date(2026, 11, 21), lat, lon, CLOSED);
   assert.ok(day.intervals.length >= 1 && day.minutes > 60);
 });

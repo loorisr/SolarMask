@@ -58,7 +58,7 @@ function channels(rgba, w, h) {
   return raw.map((ch) => blur(ch, w, h, 1));
 }
 
-/** Detect the sky. Returns a Uint8Array (1 = sky) of w x h. */
+/** Detect the sky. Returns a Uint8Array of w x h: 1 = sky, 0 = obstacle (see PIXEL in mask.js). */
 export function detectSky(rgba, w, h) {
   const n = w * h;
   const [R, G, B] = channels(rgba, w, h);

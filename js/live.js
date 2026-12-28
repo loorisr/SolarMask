@@ -43,12 +43,13 @@ export async function openLive({ onShot, correction, place, day }) {
   dialog.showModal();
   await video.play().catch(() => {});
 
-  let focal = Number(localStorage.getItem(KEY)) || 27;
+  let focal = 27;
+  try { focal = Number(localStorage.getItem(KEY)) || focal; } catch { /* storage blocked */ }
   const hfov = () => hfovFrom35mm(focal, video.videoWidth || 4, video.videoHeight || 3);
   slider.value = hfovFrom35mm(focal, 4, 3); // the slider is the angle along the long side
   const onSlide = () => {
     focal = (34.613 / 2) / Math.tan((slider.value * Math.PI) / 360);
-    localStorage.setItem(KEY, focal);
+    try { localStorage.setItem(KEY, focal); } catch { /* storage blocked */ }
   };
   slider.addEventListener('input', onSlide);
   $('live-count').textContent = '';
