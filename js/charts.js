@@ -14,7 +14,7 @@ export function readTheme(element) {
   return {
     paper: get('paper'), panel: get('panel'), ink: get('ink'), muted: get('muted'), line: get('line'), sun: get('sun'),
     sky: get('sky'), solid: get('solid'), blocked: get('blocked'), possible: get('possible'),
-    filtered: get('filtered'), diffuse: get('diffuse'), unseen: get('unseen'), hatch: get('hatch'), off: get('path-off'), font: 'B612, "Segoe UI", system-ui, sans-serif',
+    filtered: get('filtered'), diffuse: get('diffuse'), reflected: get('reflected'), unseen: get('unseen'), hatch: get('hatch'), off: get('path-off'), font: 'B612, "Segoe UI", system-ui, sans-serif',
   };
 }
 
@@ -291,12 +291,13 @@ export function drawColumns(ctx, w, h, t, { months, unit = '', step, digits = 1,
   };
 }
 
-/** Power through a day: diffuse and direct stacked, with the unobstructed total as a dashed line. */
+/** Power through a day: diffuse, reflected and direct stacked, with the unobstructed total as a dashed line. */
 export function drawProfile(ctx, w, h, t, { profile }) {
-  const box = { x: 50, y: 12, w: w - 58, h: h - 36 };
-  const up = profile.filter((p) => p.free > 0 || p.diffuse > 0);
+  const box = { x: 50, y: 12, w: w - 64, h: h - 36 };
+  const sum = (p) => p.direct + p.diffuse + p.reflected;
+  const up = profile.filter((p) => p.free > 0 || sum(p) > 0);
   const from = up.length ? Math.floor(up[0].minutes / 60) : 6, to = up.length ? Math.ceil(up.at(-1).minutes / 60) : 18;
-  const top = Math.max(50, ...profile.map((p) => Math.max(p.free, p.direct + p.diffuse)));
+  const top = Math.max(50, ...profile.map((p) => Math.max(p.free, sum(p))));
   const nice = [20, 50, 100, 200, 250].find((s) => top / s <= 5) ?? 500, max = Math.ceil(top / nice) * nice;
   const X = (m) => box.x + ((m / 60 - from) / (to - from)) * box.w, Y = (v) => box.y + box.h - (v / max) * box.h;
   ctx.clearRect(0, 0, w, h);
@@ -317,7 +318,8 @@ export function drawProfile(ctx, w, h, t, { profile }) {
     ctx.closePath(); ctx.fillStyle = colour; ctx.fill();
   };
   area(() => 0, (p) => p.diffuse, t.diffuse);
-  area((p) => p.diffuse, (p) => p.diffuse + p.direct, t.sun);
+  area((p) => p.diffuse, (p) => p.diffuse + p.reflected, t.reflected);
+  area((p) => p.diffuse + p.reflected, sum, t.sun);
   ctx.beginPath();
   inside.forEach((p, i) => ctx[i ? 'lineTo' : 'moveTo'](X(p.minutes), Y(p.free)));
   ctx.strokeStyle = t.muted; ctx.lineWidth = 1.5; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
@@ -327,8 +329,8 @@ export function drawProfile(ctx, w, h, t, { profile }) {
     const minute = (from + ((px - box.x) / box.w) * (to - from)) * 60;
     const p = inside.reduce((a, b) => (Math.abs(b.minutes - minute) < Math.abs(a.minutes - minute) ? b : a));
     return {
-      title: `${Math.round(p.direct + p.diffuse)} W/m²`, cross: { x: X(p.minutes), top: box.y, bottom: box.y + box.h },
-      text: `${clock(p.minutes)}\nDirect ${Math.round(p.direct)}, diffuse ${Math.round(p.diffuse)}\nWithout obstacles ${Math.round(p.free)}`,
+      title: `${Math.round(sum(p))} W/m²`, cross: { x: X(p.minutes), top: box.y, bottom: box.y + box.h },
+      text: `${clock(p.minutes)}\nDirect ${Math.round(p.direct)}, diffuse ${Math.round(p.diffuse)}, reflected ${Math.round(p.reflected)}\nWithout obstacles ${Math.round(p.free)}`,
     };
   };
 }

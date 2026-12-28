@@ -83,3 +83,48 @@ test('filtered sun is counted apart from direct sun', () => {
   const tree = M.analyseYear(filled(M.TREE), sun, (d) => M.transmission(d, PARIS.lat));
   assert.equal(tree.filtered[195], 0); assert.ok(tree.filtered[15] > 8);
 });
+
+// ---------------------------------------------------------------- reflected light
+
+const ring = (height) => filled(M.SKY).map((_, i) => ((Math.floor(i / M.COLS) + 0.5) * M.STEP < height ? M.OBSTACLE : M.SKY));
+const CLOSED = [0, 1, 0, 0.7, 0.4], HALF = { ground: 0.2, facades: 0.3 };
+
+test('ground reflection in the open is albedo x global radiation x view of the ground', () => {
+  for (const [tilt, share] of [[90, 0.5], [60, 0.25], [0, 0]]) {
+    const view = R.surroundings(filled(M.SKY), { tilt, facing: 180 });
+    near(R.reflected(700, 120, 200, 40, view, CLOSED, HALF), 0.2 * share * (700 * Math.sin(40 * Math.PI / 180) + 120), 1e-6);
+  }
+});
+
+test('surroundings shade the ground as much as they hide the sky', () => {
+  for (const h of [0, 30, 60]) {
+    near(R.surroundings(ring(h), { tilt: 90, facing: 45 }).openness[M.SKY], 1 - Math.sin(h * Math.PI / 180) ** 2, 1e-3);
+  }
+  const unseen = R.surroundings(filled(M.UNSEEN), { tilt: 90, facing: 0 });
+  near(unseen.openness[M.SKY], 1, 1e-9);
+});
+
+test('light from the buildings matches a cell by cell sum', () => {
+  const grid = ring(35), plane = { tilt: 90, facing: 20 }, view = R.surroundings(grid, plane), [dni, dhi, az, el] = [600, 90, 190.5, 33];
+  let sum = 0;
+  for (let r = 0; r < M.ROWS; r++) for (let c = 0; c < M.COLS; c++) {
+    const a = (c + 0.5) * M.STEP, e = (r + 0.5) * M.STEP, cos = R.incidence(a, e, plane);
+    if (cos <= 0 || grid[r * M.COLS + c] !== M.OBSTACLE) continue;
+    const wall = dhi / 2 + dni * Math.max(0, R.incidence(az, el, { tilt: 90, facing: a + 180 }));
+    sum += wall * cos * Math.cos(e * Math.PI / 180) * (M.STEP * Math.PI / 180) ** 2 / Math.PI;
+  }
+  const open = 1 - Math.sin(35 * Math.PI / 180) ** 2;
+  near(R.reflected(dni, dhi, az, el, view, CLOSED, { ground: 0, facades: 0.3 }), 0.3 * open * sum, 0.05);
+});
+
+test('sunlit buildings help a north window more than a south one, and glass reflects less', () => {
+  const run = (grid, facing) => sum(R.yearEnergy({ grid, sun, irradiance: clear, plane: { facing, tilt: 90 }, passesOn: () => CLOSED, albedo: { ground: 0, facades: 0.2 } }).reflected);
+  assert.ok(run(ring(30), 0) > 1.5 * run(ring(30), 180));
+  const glass = ring(30).map((v) => (v === M.OBSTACLE ? M.GLASS : v));
+  assert.ok(run(glass, 0) < 0.5 * run(ring(30), 0));
+});
+
+test('no albedo, no reflected light', () => {
+  const e = year(ring(30));
+  assert.equal(sum(e.reflected), 0); assert.equal(sum(e.openReflected), 0);
+});

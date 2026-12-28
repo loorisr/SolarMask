@@ -162,18 +162,26 @@
           <div class="dial full"><label for="n-facing">Faces</label><input type="range" id="facing" min="0" max="360" step="1" aria-label="Direction the window faces"><input type="number" id="n-facing" min="0" max="360" step="1"><small id="facing-note"></small></div>
           <div class="dial full"><label for="n-tilt">Slope</label><input type="range" id="tilt" min="0" max="90" step="1" aria-label="Slope of the window"><input type="number" id="n-tilt" min="0" max="90" step="1"><small>90° for an upright window, less for a roof window or a solar panel.</small></div>
         </div>
+        <details>
+          <summary>Reflected light: ground <span id="ground-sum"></span>, buildings <span id="facades-sum"></span></summary>
+          <div class="dials reflect">
+            <label class="dial full"><span>Ground</span><input type="range" id="ground" min="0" max="90" step="5"><output id="ground-value"></output><small>About 10% for asphalt, 20% for grass, 30% for pale concrete, 80% for fresh snow.</small></label>
+            <label class="dial full"><span>Buildings</span><input type="range" id="facades" min="0" max="90" step="5"><output id="facades-value"></output><small>Whatever hides the sky in your photos. More for white walls, less for trees.</small></label>
+          </div>
+          <p class="note">Set both to 0% to leave reflected light out.</p>
+        </details>
         <div class="chart">
           <h3>Per month, in kWh/m²</h3>
-          <ul class="legend"><li><i class="k-sun"></i>Direct</li><li><i class="k-diffuse"></i>Diffuse</li><li><i class="k-possible"></i>Without obstacles</li></ul>
-          <canvas id="energy" class="plot short" role="img" aria-label="Direct and diffuse energy per month"></canvas>
+          <ul class="legend"><li><i class="k-sun"></i>Direct</li><li><i class="k-diffuse"></i>Diffuse</li><li><i class="k-reflected"></i>Reflected</li><li><i class="k-possible"></i>Without obstacles</li></ul>
+          <canvas id="energy" class="plot short" role="img" aria-label="Direct, diffuse and reflected energy per month"></canvas>
           <details><summary>Show as a table</summary><div class="scroll"><table id="energy-table"></table></div></details>
         </div>
         <div class="chart">
           <h3 id="profile-title"></h3>
-          <ul class="legend"><li><i class="k-sun"></i>Direct</li><li><i class="k-diffuse"></i>Diffuse</li><li><i class="k-free"></i>Without obstacles</li></ul>
-          <canvas id="profile" class="plot short" role="img" aria-label="Direct and diffuse power through the selected day"></canvas>
+          <ul class="legend"><li><i class="k-sun"></i>Direct</li><li><i class="k-diffuse"></i>Diffuse</li><li><i class="k-reflected"></i>Reflected</li><li><i class="k-free"></i>Without obstacles</li></ul>
+          <canvas id="profile" class="plot short" role="img" aria-label="Direct, diffuse and reflected power through the selected day"></canvas>
         </div>
-        <p class="note">Energy reaching the outside of the glass, per square metre. Direct is the sunbeam, diffuse is the light of the sky. Light reflected by the ground and by buildings is not included.</p>
+        <p class="note">Energy reaching the outside of the glass, per square metre. Direct is the sunbeam, diffuse is the light of the sky. Reflected is a rough estimate, because photos do not show how the ground and the buildings are lit.</p>
       </section>
 
       <div class="card">

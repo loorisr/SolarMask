@@ -13,8 +13,8 @@ step and no server. Photos are never uploaded.
    10° near a window frame.
 3. Correct the detected sky with the brush if needed. Mark glass roofs as see-through, and deciduous trees as
    trees that lose their leaves.
-4. Read the result: direct sun for any day, the mask diagram, the year map, monthly averages, and the direct
-   and diffuse energy reaching the window. Export as PNG, CSV or a PVGIS horizon file.
+4. Read the result: direct sun for any day, the mask diagram, the year map, monthly averages, and the direct,
+   diffuse and reflected energy reaching the window. Export as PNG, CSV or a PVGIS horizon file.
 
 ## What is read from the photo
 
@@ -34,6 +34,9 @@ gallery. On iPhone, turn on Location under Options in the photo picker.
 - **Direct**: sunbeam × cosine of the angle with the window × what the mask lets through towards the sun.
 - **Diffuse**: Hay-Davies model. The bright zone around the sun follows the direct beam. The rest of the sky is
   even, and weighted by the part of it that the window really sees through the mask.
+- **Reflected**: a rough estimate, shown apart. The ground sends back a set share (20% by default) of the radiation
+  it receives. Whatever hides the sky does the same, taken as walls turned towards the window, lit according to the
+  position of the sun. Both are reduced by how much sky the mask leaves open, and only one reflection is counted.
 - **Clear sky**: ESRA model, Linke turbidity 3, at sea level.
 - **Average weather**: the clear-sky values are scaled to the monthly means of direct and diffuse radiation of
   [NASA POWER](https://power.larc.nasa.gov) (2001 to 2025, cells of about 100 km). It is only loaded on request, with the
@@ -42,10 +45,10 @@ gallery. On iPhone, turn on Location under Options in the photo picker.
   from measurements on street trees by Konarska et al. (2014), with leaves from mid May to mid October
   (shifted by six months in the southern hemisphere).
 
-The result is the energy reaching the outside of the glass. Light reflected by the ground and by buildings is left
-out, so shaded windows receive somewhat more than shown. Against an hour by hour calculation on three years of
-NASA data for Paris and Marseille, the monthly means gave a yearly total within 5% in most cases, and 9% at
-worst.
+The result is the energy reaching the outside of the glass. Against an hour by hour calculation on three years of
+NASA data for Paris and Marseille, the monthly means gave a yearly total of direct and diffuse energy within 5% in
+most cases, and 9% at worst. Reflected light has not been checked against measurements: photos show neither how the
+ground is lit nor how bright the buildings are.
 
 ## Publish with GitHub Pages
 
@@ -68,7 +71,7 @@ node --test "tests/*.test.mjs"     # Node 20 or later, no dependencies
 | `js/level.js` | tilt from vertical edges |
 | `js/sky.js` | sky detection |
 | `js/mask.js` | mask grid, see-through materials, sun hours, horizon |
-| `js/radiation.js` | direct and diffuse radiation on the window |
+| `js/radiation.js` | direct, diffuse and reflected radiation on the window |
 | `js/weather.js` | average weather from NASA POWER |
 | `js/charts.js`, `js/stage.js`, `js/live.js`, `js/map.js`, `js/export.js`, `js/app.js` | interface |
 

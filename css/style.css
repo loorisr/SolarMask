@@ -15,6 +15,7 @@
   --sun: #d67c00;
   --filtered: #f0cd9c;
   --diffuse: #3f86b8;
+  --reflected: #a0356b;
   --sky: #dcebf3;
   --solid: #1d4a6e;
   --blocked: #a9bfce;
@@ -36,6 +37,7 @@
     --sun: #d98a1f;
     --filtered: #7f5c2c;
     --diffuse: #4a90c8;
+    --reflected: #c4567a;
     --sky: #35607f;
     --solid: #081420;
     --blocked: #3d5b73;
@@ -160,7 +162,7 @@ fieldset > legend { padding: 0; margin-bottom: 6px; font-size: .85rem; color: va
 .legend li { display: flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 2px; flex: none; box-shadow: 0 0 0 1px var(--line); }
 .k-sky { background: var(--sky); } .k-solid { background: var(--solid); } .k-sun { background: var(--sun); }
-.k-filtered { background: var(--filtered); } .k-diffuse { background: var(--diffuse); }
+.k-filtered { background: var(--filtered); } .k-diffuse { background: var(--diffuse); } .k-reflected { background: var(--reflected); }
 .k-glass { background: color-mix(in srgb, var(--sky) var(--through, 70%), var(--solid)); }
 .k-blocked { background: var(--blocked); } .k-possible { background: var(--possible); }
 .k-unseen { background: repeating-linear-gradient(135deg, var(--hatch) 0 1.5px, var(--unseen) 1.5px 4px); }
@@ -175,6 +177,7 @@ table { border-collapse: collapse; font-size: .88rem; font-variant-numeric: tabu
 th, td { padding: 5px 16px 5px 0; text-align: right; border-bottom: 1px solid var(--line); }
 th:first-child { text-align: left; }
 summary { cursor: pointer; color: var(--accent); min-height: 32px; font-size: .9rem; }
+.dials.reflect { margin: 8px 0 10px; }
 
 .tip {
   position: fixed; z-index: 30; pointer-events: none; background: var(--ink); color: var(--paper);

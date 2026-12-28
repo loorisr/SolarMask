@@ -25,8 +25,8 @@ export function pvgisHorizon(grid, passes) {
 
 /** Monthly energy on the window in kWh/m2. */
 export function energyCsv(rows) {
-  return ['month,direct_kwh_m2,diffuse_kwh_m2,total_kwh_m2,without_obstacles_kwh_m2',
-    ...rows.map((r, i) => [i + 1, r.direct, r.diffuse, r.direct + r.diffuse, r.open].map((v, k) => (k ? v.toFixed(2) : v)).join(','))].join('\r\n') + '\r\n';
+  return ['month,direct_kwh_m2,diffuse_kwh_m2,reflected_kwh_m2,total_kwh_m2,without_obstacles_kwh_m2',
+    ...rows.map((r, i) => [i + 1, r.direct, r.diffuse, r.reflected, r.direct + r.diffuse + r.reflected, r.open].map((v, k) => (k ? v.toFixed(2) : v)).join(','))].join('\r\n') + '\r\n';
 }
 
 export async function diagramPng(data) {

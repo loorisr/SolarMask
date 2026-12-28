@@ -28,7 +28,7 @@ const store = {
 const state = {
   photos: [], current: 0, tab: 'align', tool: null, lines: [], marker: null,
   place: null, placeKind: null, day: today(), unseenIsSky: false, sun: null, grid: null,
-  material: 'solid', glass: 0.7, facing: null, tilt: 90,
+  material: 'solid', glass: 0.7, facing: null, tilt: 90, albedo: { ground: 0.2, facades: 0.2 },
   weatherOn: store.get('weather') === 'average', weather: null, weatherError: null, irradiance: null,
 };
 const photo = () => state.photos[state.current];
@@ -579,16 +579,16 @@ function drawEnergy(draw, theme, passesOn) {
   const weather = state.weatherOn ? state.weather : null;
   const plane = { facing: facing(), tilt: state.tilt }, sum = (a) => a.reduce((s, v) => s + v, 0);
   state.irradiance ??= R.yearIrradiance(state.sun, weather);
-  const e = R.yearEnergy({ grid: state.grid, sun: state.sun, irradiance: state.irradiance, plane, passesOn });
-  const [direct, diffuse, openDirect, openDiffuse] = ['direct', 'diffuse', 'openDirect', 'openDiffuse'].map((k) => R.perMonth(e[k], state.sun.year));
-  state.energy = direct.map((v, m) => ({ direct: v, diffuse: diffuse[m], open: openDirect[m] + openDiffuse[m] }));
+  const e = R.yearEnergy({ grid: state.grid, sun: state.sun, irradiance: state.irradiance, plane, passesOn, albedo: state.albedo });
+  const [direct, diffuse, reflected, ...open] = ['direct', 'diffuse', 'reflected', 'openDirect', 'openDiffuse', 'openReflected'].map((k) => R.perMonth(e[k], state.sun.year));
+  state.energy = direct.map((v, m) => ({ direct: v, diffuse: diffuse[m], reflected: reflected[m], open: open.reduce((s, a) => s + a[m], 0) }));
 
-  const D = sum(direct), F = sum(diffuse), free = sum(openDirect) + sum(openDiffuse), more = sum(e.unseen);
+  const [D, F, B] = [direct, diffuse, reflected].map((a) => Math.round(sum(a))), free = sum(open.map(sum)), more = sum(e.unseen);
   const total = $('energy-total'), small = document.createElement('small');
-  total.textContent = `${Math.round(D) + Math.round(F)} kWh/m²`;
+  total.textContent = `${D + F + B} kWh/m²`;
   small.textContent = ' a year'; total.append(small);
-  $('energy-text').textContent = `${Math.round(D)} direct and ${Math.round(F)} diffuse. `
-    + (free > 0 ? `Obstacles take away ${Math.round(100 * (1 - (D + F) / free))}% of what this window would receive in the open. ` : '')
+  $('energy-text').textContent = (B ? `${D} direct, ${F} diffuse and about ${B} reflected. ` : `${D} direct and ${F} diffuse. `)
+    + (free > 0 ? `Obstacles take away ${Math.round(100 * (1 - (D + F + B) / free))}% of what this window would receive in the open. ` : '')
     + (more > Math.max(5, 0.03 * free) ? `Directions that were not photographed count as blocked. They would add up to ${Math.round(more)} kWh/m² if they were open sky.` : '');
 
   for (const b of document.querySelectorAll('[data-weather]')) b.setAttribute('aria-pressed', (b.dataset.weather === 'average') === state.weatherOn);
@@ -600,23 +600,28 @@ function drawEnergy(draw, theme, passesOn) {
     $(id).value = v;
     if (document.activeElement !== $(`n-${id}`)) $(`n-${id}`).value = v;
   }
+  for (const key of ['ground', 'facades']) {
+    const v = `${Math.round(state.albedo[key] * 100)}%`;
+    $(key).value = state.albedo[key] * 100;
+    $(`${key}-value`).textContent = $(`${key}-sum`).textContent = v;
+  }
   $('facing-note').textContent = `${charts.compass(plane.facing)}. ${state.facing == null ? 'Assumed from the middle of your photos. Set it to the direction straight out of the window.' : 'Set by hand.'}`;
 
   const show = (v) => v.toFixed(v < 10 ? 1 : 0);
   draw('energy', charts.drawColumns, {
     digits: 0, sumLabel: true,
     months: state.energy.map((m, i) => ({
-      back: m.open, stack: [{ value: m.diffuse, fill: theme.diffuse }, { value: m.direct, fill: theme.sun }],
-      tip: { title: `${show(m.direct + m.diffuse)} kWh/m²`, text: `${charts.MONTHS[i]}: ${show(m.direct)} direct, ${show(m.diffuse)} diffuse\nWithout obstacles ${show(m.open)}` },
+      back: m.open, stack: [{ value: m.diffuse, fill: theme.diffuse }, { value: m.reflected, fill: theme.reflected }, { value: m.direct, fill: theme.sun }],
+      tip: { title: `${show(m.direct + m.diffuse + m.reflected)} kWh/m²`, text: `${charts.MONTHS[i]}: ${show(m.direct)} direct, ${show(m.diffuse)} diffuse, ${show(m.reflected)} reflected\nWithout obstacles ${show(m.open)}` },
     })),
   });
-  fillTable('energy-table', ['Month', 'Direct', 'Diffuse', 'Total', 'Without obstacles'],
-    state.energy.map((m, i) => [charts.MONTHS[i], ...[m.direct, m.diffuse, m.direct + m.diffuse, m.open].map((v) => v.toFixed(1))]));
+  fillTable('energy-table', ['Month', 'Direct', 'Diffuse', 'Reflected', 'Total', 'Without obstacles'],
+    state.energy.map((m, i) => [charts.MONTHS[i], ...[m.direct, m.diffuse, m.reflected, m.direct + m.diffuse + m.reflected, m.open].map((v) => v.toFixed(1))]));
 
   const day = charts.dayIndex(state.day);
-  const profile = R.dayProfile({ grid: state.grid, date: state.day, day, place: state.place, plane, weather, passes: state.passes, step: 2 });
+  const profile = R.dayProfile({ grid: state.grid, date: state.day, day, place: state.place, plane, weather, passes: state.passes, albedo: state.albedo, step: 2 });
   const kwh = (key) => profile.reduce((s, p) => s + p[key] / 30000, 0); // 2-minute steps
-  $('profile-title').textContent = `${charts.dayLabel(state.day)}${weather ? ', average weather' : ', clear sky'}: ${(kwh('direct') + kwh('diffuse')).toFixed(2)} kWh/m², ${kwh('direct').toFixed(2)} direct and ${kwh('diffuse').toFixed(2)} diffuse`;
+  $('profile-title').textContent = `${charts.dayLabel(state.day)}${weather ? ', average weather' : ', clear sky'}: ${(kwh('direct') + kwh('diffuse') + kwh('reflected')).toFixed(2)} kWh/m²`;
   draw('profile', charts.drawProfile, { profile });
 }
 
@@ -806,6 +811,7 @@ function start() {
     };
     $(id).addEventListener('input', set); $(`n-${id}`).addEventListener('change', set);
   }
+  for (const key of ['ground', 'facades']) $(key).addEventListener('input', (e) => { state.albedo[key] = e.target.value / 100; update(); });
   for (const b of document.querySelectorAll('[data-weather]')) {
     b.addEventListener('click', () => {
       state.weatherOn = b.dataset.weather === 'average'; state.weatherError = null; state.irradiance = null;
